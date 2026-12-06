@@ -1222,6 +1222,16 @@ function createAgent(
           !isInert(parts)
       )
       .at(-1)
+  // Only a dialog that makes the page behind it inert is `aria-modal`.
+  const modal = () =>
+    live()
+      .filter(
+        ({ instance, parts }) =>
+          (instance.get() as { open?: boolean }).open === true &&
+          !isInert(parts) &&
+          parts.some(({ el }) => el.getAttribute("aria-modal") === "true")
+      )
+      .at(-1)
 
   // A component by its ref, or by its label or row text when that names one, like "Visibility" or "Jane Doe".
   // Text matches whole words regardless of case and accents, so "name" finds "Display name" but not
@@ -1262,9 +1272,17 @@ function createAgent(
       }),
     ]
     for (const matched of tiers) {
+      // What an open modal covers is out of reach, so it doesn't make a name
+      // ambiguous, and an error never lists it.
+      const reachable = matched.filter(({ parts }) => !isInert(parts))
+      const covered = reachable.length < matched.length && !!modal()
+      if (covered && !reachable.length && matched.length > 1) {
+        continue
+      }
+      const reach = covered && reachable.length ? reachable : matched
       // A tooltip, open or closed, doesn't make its trigger's label ambiguous.
-      const kept = matched.filter((found) => !tooltipOnTrigger(found, matched))
-      const near = kept.length ? kept : matched
+      const kept = reach.filter((found) => !tooltipOnTrigger(found, reach))
+      const near = kept.length ? kept : reach
       if (near.length === 1) {
         return near[0]
       }
@@ -1306,13 +1324,25 @@ function createAgent(
         }
       }
       // A label beats the components beside it on its row, whose rows hold
-      // its words only because it is there, like a row's other button.
+      // its words only because it is there, like a row's other button, and
+      // the ones around it, like a dialog titled "Delete Jane?" around Delete.
       const [labelled, ...twins] = exact
       const row = labelled && !twins.length && rowElementOf(labelled.parts)
+      const around = (
+        outer: ReturnType<typeof scan>[number],
+        inner: ReturnType<typeof scan>[number]
+      ) =>
+        outer.parts.some(({ el }) =>
+          inner.parts.some((part) => el !== part.el && el.contains(part.el))
+        )
       if (
-        row &&
+        labelled &&
+        !twins.length &&
         meant.every(
-          (other) => other === labelled || rowElementOf(other.parts) === row
+          (other) =>
+            other === labelled ||
+            (row && rowElementOf(other.parts) === row) ||
+            (text === undefined && around(other, labelled))
         )
       ) {
         return labelled
@@ -1348,7 +1378,14 @@ function createAgent(
         `"${ref}" isn't available to agents here. Ask the person.`
       )
     }
-    const labels = shown.map(({ entry }) => entry.label).filter(Boolean)
+    const shut = modal()
+    const over = shown.some(({ parts }) => isInert(parts))
+      ? (shut ?? above())
+      : undefined
+    const labels = shown
+      .filter(({ parts }) => !shut || !isInert(parts))
+      .map(({ entry }) => entry.label)
+      .filter(Boolean)
     // What it might be behind, like a closed accordion section or another tab, which a step can open first.
     const closed = shown.flatMap(({ entry, instance, parts }) => {
       const { items } = describe(entry, instance, parts)
@@ -1364,7 +1401,6 @@ function createAgent(
           ]
         : []
     })
-    const over = shown.some(({ parts }) => isInert(parts)) ? above() : undefined
     const buttons = over ? buttonsOf(over.parts).map(textOrName) : []
     const none = `No component "${ref}" on the page. Its labels: ${[...new Set(labels)].slice(0, 30).join(", ") || "none"}.`
     const cover = over
