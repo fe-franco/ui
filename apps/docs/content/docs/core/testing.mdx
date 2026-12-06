@@ -208,7 +208,18 @@ document.head.append(
     textContent: "[popover] { display: block !important }",
   })
 )
+Object.defineProperty(HTMLElement.prototype, "inert", {
+  configurable: true,
+  get(this: HTMLElement) {
+    return this.hasAttribute("inert")
+  },
+  set(this: HTMLElement, value: boolean) {
+    this.toggleAttribute("inert", value)
+  },
+})
 ```
+
+A modal popup makes the page behind it inert once it has painted, through the `inert` property. jsdom keeps that property without writing the attribute, so the last stub writes it. Without it, nothing behind a modal reads as covered, and an [agent's step](/docs/agents/connect-an-agent/reference) can reach the page behind the modal.
 
 These stubs don't exercise native popup or animation behavior. Use a browser for those checks, and for checking the finished component with a keyboard and screen reader.
 
